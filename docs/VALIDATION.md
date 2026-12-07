@@ -38,10 +38,10 @@ Automated tests cover red-channel decoding, label-preserving resize, aspect-rati
 
 Synthetic fixtures exercise software behavior; they do not estimate accuracy on unseen manufacturing images. The synthetic demo and actual assignment runs are kept separate. The exact latest test count and publication check are recorded in the delivery record.
 
-The final local suite passed all 27 tests. The README's dependency-installation, synthetic-demo generation, batch execution and test commands were executed. The live Streamlit server was opened in Chrome and completed TestCase2 with 6 present, 2 absent, 14 uncertain and 10 not-visible, matching the batch output. The first restricted-process server could not be reached by Chrome; rerunning locally with the appropriate process access resolved the connectivity issue without changing the app.
+The final local suite passed all 28 tests. The README's dependency-installation, synthetic-demo generation, batch execution and test commands were executed. The live Streamlit server was opened in Chrome and completed TestCase2 with 6 present, 2 absent, 14 uncertain and 10 not-visible, matching the batch output. The first restricted-process server could not be reached by Chrome; rerunning locally with the appropriate process access resolved the connectivity issue without changing the app.
 
 ## Remaining validation gaps
 
 There is no independent test split, certified complete reference, calibrated camera, 3D geometry, measurement ground truth or production capture variation. The current implementation does not estimate per-part occlusion, perform a global search for moved parts or solve arbitrary 3D pose. Automatic SIFT registration is available but not a guaranteed route across the CAD/real appearance gap. Local shape support can be fooled by clutter and repeated parts. Threshold sensitivity and generalization need systematic held-out experiments. Hosted Colab execution is not claimed; its notebook invokes the same locally tested code.
 
-Original data, component mappings and real-image overlays are deliberately excluded from GitHub. They are available only in the local private result package. The public repository contains code, synthetic-data generation, tests, documentation and the proposed architecture.
+Original data, component mappings and real-image overlays are deliberately excluded from GitHub. They are supplied separately in the submission report package. The public repository contains code, synthetic-data generation, tests, documentation and the proposed architecture.

@@ -33,6 +33,9 @@ def register(cad, real, labels, mode='auto'):
     dist = cv2.distanceTransform((real_edges == 0).astype(np.uint8), cv2.DIST_L2, 3)
     candidates = []
     diag = {'mode': mode, 'accepted': False, 'matches': 0, 'inliers': 0}
+    if not np.any(labels > 0):
+        diag['reason'] = 'No visible component pixels in the mask; no transform can be validated.'
+        return None, diag
     if mode == 'prealigned':
         # A documented operator assertion, never an automatic identity fallback.
         for dy in range(-12, 13, 2):

@@ -22,6 +22,14 @@ def test_blank_target_abstains(scene):
     assert result.projected is None
 
 
+def test_empty_mask_retains_all_parts_as_not_visible(scene):
+    Image.new('RGB', (600, 450), 'black').save(scene['mask_path'])
+    result = inspect(**scene, registration='prealigned')
+    assert [row['status'] for row in result.rows] == ['not-visible'] * 3
+    assert result.projected is None
+    assert not result.diagnostics['registration']['accepted']
+
+
 def test_auto_registration_does_not_assume_identity(scene):
     Image.new('RGB',(600,450),(80,80,80)).save(scene['real_path'])
     result=inspect(**scene,registration='auto')

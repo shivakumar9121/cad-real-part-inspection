@@ -1,0 +1,7 @@
+# Direct dependencies verified on Python 3.13. Python 3.12+ is required by NumPy.
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+Pillow==13.0.0
+pandas==3.1.2
+streamlit==1.68.0
+pytest==9.2.0

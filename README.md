@@ -37,11 +37,11 @@ The verified local data has two CAD images, five real images, two masks and two 
 Place authorized data under `data/assignment/`, with `TestCase2/` beneath it. Then:
 
 ```powershell
-.venv\Scripts\python scripts/make_manifest.py data/assignment --output data/manifest.json --prealigned
+.venv\Scripts\python scripts/make_manifest.py data/assignment --output data/manifest.json
 .venv\Scripts\python main.py --manifest data/manifest.json --output results/assignment
 ```
 
-`--prealigned` is an explicit assertion that you have visually checked the viewpoint, scale and framing. This was checked for the supplied views. A small translation and silhouette validation are still required. For other views omit that flag; SIFT/RANSAC must establish a valid transformation or the system abstains. A single homography cannot generally align all surfaces of a 3D object under a changed camera pose.
+`--prealigned` is an explicit assertion that you have visually checked the viewpoint, scale and framing. This was checked for the supplied views. A small translation and silhouette validation are still required. Automatic mode is the default: SIFT/RANSAC and multiscale edge matching propose transforms; affine ECC can refine edge candidates. Geometry, silhouette coverage and gradient correlation must pass before part inspection. A single homography cannot generally align all surfaces of a 3D object under a changed camera pose.
 
 The manifest uses paths relative to its own location. It specifies `cad_path`, `real_path`, `mask_path`, `mapping_path`, optional `reference_path`, and `registration` (`auto` or `prealigned`). The UI's upload mode supports arbitrary filenames. The manifest generator targets the actual supplied naming convention: `FG_00.png`, `BG_00*.png`, `Mask_00_00.bmp`, `0000.json`.
 
@@ -50,17 +50,17 @@ The manifest uses paths relative to its own location. It specifies `cad_path`, `
 1. Validate input images, alpha channels, JSON IDs, mask encoding, aspect ratios and unexpected labels.
 2. Decode stencil IDs without grayscale conversion; use nearest-neighbor interpolation for labels.
 3. Measure visible area and fragmentation. Keep all JSON rows, including uninspectable components.
-4. Register views with SIFT/RANSAC, or validate an operator-checked prealigned view using silhouette-to-edge distance. Optionally align real reference photographs using ORB and robust affine fitting.
+4. Register views with SIFT/RANSAC or multiscale edge templates with affine ECC refinement and independent validation. Explicit prealigned translation mode is also retained. Optionally align real reference photographs using ORB and robust affine fitting.
 5. Compare mask boundaries with real edges using CLAHE, Canny, a distance transform and a bounded local translation search.
 6. Look for independent missing-part cues: a smaller centered dark smooth hole, or a changed, nearly uniform footprint where a reference-supported boundary disappeared.
 7. Treat conflicting evidence, texture loss, tiny regions and registration failures conservatively.
-8. Export per-part CSV/JSON, a standalone HTML report, original CAD/real files, a labeled component mask, component crops, and combined/present/absent overlays.
+8. Export per-part CSV/JSON, a five-sheet Excel workbook, an HTML report, original CAD/real files, a labeled component mask, component crops, and combined/present/absent overlays.
 
 Green outlines indicate supported presence. Red outlines mark the **expected footprint** of a missing component. They do not segment an object that is absent. Amber means review is needed. No real-image positions are drawn if registration fails.
 
 ## Results and validation
 
-All five supplied real images were processed. The final run identified the erased top-right washer and fastener in the first modified image and both upper missing fasteners in TestCase2. The altered fastener in the second modified image remained present; its washer stayed uncertain. The edited top-left head in the third modified image stayed uncertain. Many hidden, tiny, or fragmented entries remain uninspectable.
+All five supplied real images were processed with validated automatic edge/ECC registration. Compared with the prior checked-translation run, one unnecessary uncertain washer became present; all four supported absence detections were retained. The final totals are 58 present, 4 absent, 76 uncertain and 22 not-visible across 160 component-image rows. All 40 automated tests passed locally. The final run identified the erased top-right washer and fastener in the first modified image and both upper missing fasteners in TestCase2. The altered fastener in the second modified image remained present; its washer stayed uncertain. The edited top-left head in the third modified image is explicitly flagged as an appearance anomaly and remains uncertain; its intact washer is now present after improved alignment. Many hidden, tiny, or fragmented entries remain uninspectable.
 
 See [validation](docs/VALIDATION.md) for the actual executed checks, aggregate results, development failures and limits. No official defect ground truth was supplied. A visual-review subset is a development sanity check, not a held-out benchmark; there is no supported claim of production accuracy. Original dataset images, private results and local paths are excluded from this public project. Run the commands above on authorized local data to reproduce overlays.
 
@@ -86,10 +86,12 @@ requirements-lock.txt          Exact locally installed environment
 src/cad_inspection/
   data.py                      Validation and component masks
   registration.py              Alignment and rejection gates
+  edge_registration.py         Multiscale edges and bounded affine ECC
   evidence.py                  Evidence extraction and decisions
   pipeline.py                  Complete inspection orchestration
   reporting.py                 CSV/JSON/HTML, images, ZIP downloads
   evaluation.py                Review-subset metrics with abstention
+  excel.py                     Styled Excel workbook with literal text
   cli.py                       Explicit manifest batch runner
 scripts/                       Manifest and synthetic-demo creation
 notebooks/                     Colab workflow

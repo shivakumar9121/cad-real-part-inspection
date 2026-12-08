@@ -36,7 +36,7 @@ Start with `main.py` for batch execution or `app.py` for the UI. Both use the sa
 
 8. **Why is raw CAD-to-real subtraction weak?** CAD materials, background and lighting differ from real metal even when the part is present. **Follow-up:** Where do you use subtraction? Only between registered real photographs as change evidence, not an automatic missing label.
 
-9. **What is registration?** It estimates how coordinates in one image map into another. Without it, a correct part could be compared with the wrong location. **Follow-up:** What transforms do you support? SIFT/RANSAC homography or a small translation after an explicit same-view check; reference alignment uses partial affine fitting.
+9. **What is registration?** It estimates how coordinates in one image map into another. Without it, a correct part could be compared with the wrong location. **Follow-up:** What transforms do you support? SIFT/RANSAC, multiscale edge matching with validated affine ECC, or a small translation after an explicit same-view check; reference alignment uses partial affine fitting.
 
 10. **How does SIFT help?** It describes local image structures at multiple scales so we can propose correspondences. **Follow-up:** Why can it fail here? Rendered surfaces and real reflections do not necessarily share distinctive features.
 
@@ -98,13 +98,13 @@ I first inspected the actual files. There are two views, five real photographs a
 
 Visibility is an important part of the problem. Some listed components have no pixels in the CAD mask. Others have only a few scattered pixels. I preserve every component in the report, but mark absent mask regions not-visible and unreliable regions uncertain. This avoids producing impressive-looking binary answers that the photograph cannot support.
 
-Next comes registration. The automatic path uses SIFT descriptors, a nearest-neighbor ratio test and RANSAC homography. I check inlier count, inlier distribution, transform geometry and silhouette agreement. The supplied views were already close, so the demonstrated runs use an explicit prealigned mode with a small translation search and the same edge validation. This is a clear assumption, not a silent identity fallback. Because the assembly is three-dimensional, a single homography is not a general solution for large viewpoint changes.
+Next comes registration. The automatic path uses SIFT descriptors, a nearest-neighbor ratio test and RANSAC homography. I check inlier count, inlier distribution, transform geometry and silhouette agreement. When SIFT fails, multiscale gradient templates propose a scale and translation, and affine ECC can refine them. Independent silhouette, coverage, geometry and correlation gates determine acceptance. This final path aligned all five supplied images automatically. Explicit prealigned mode remains available, but there is no silent identity fallback. Because the assembly is three-dimensional, a single homography is not a general solution for large viewpoint changes.
 
 For each component I extract its largest coherent visible region. I apply grayscale preprocessing, CLAHE and Canny to the real crop. A distance transform measures the distance from every expected boundary point to the nearest real edge. I allow a small local translation because a few pixels of residual error should not immediately imply a defect. I report the support fraction and offset, but I do not call that a calibrated confidence.
 
 Boundary agreement by itself is insufficient. During development, a hole rim supported part of a fastener contour and produced a false presence result. I added an independent cue that checks for a smaller centered dark region with an approximately elliptical shape and smooth interior. With an optional real reference, I align the photographs using ORB and robust affine fitting, compensate modest global brightness offset and measure local changes. A changed region is only called absent when other evidence supports the loss of structure. Strong shape with retained texture can still indicate a present component; ambiguous edits remain uncertain.
 
-The Streamlit app calls the same pipeline as the batch runner. It shows CAD and real images side by side, colors present and absent footprints, preserves per-part reasons and exports CSV, JSON, HTML, original images, masks and crops. Red contours are expected locations; they are not a claimed segmentation of an absent object. Input hashes and transforms make the run traceable.
+The Streamlit app calls the same pipeline as the batch runner. It shows CAD and real images side by side, colors present and absent footprints, preserves per-part reasons and exports CSV, Excel, JSON, HTML, masks and crops, with original-image copies retained locally. Red contours are expected locations; they are not a claimed segmentation of an absent object. Input hashes and transforms make the run traceable.
 
 Validation has two layers. Automated tests check label decoding, invalid inputs, archive handling, alignment rejection, hole evidence, reports and the UI flow. I also executed every supplied real image and reviewed the key changes. A small developer-reviewed subset is useful for catching obvious mistakes, but it is not official ground truth or a held-out benchmark. The same images informed the rules, so general accuracy remains unknown.
 
@@ -113,3 +113,7 @@ For industrial extension, I would start with controlled capture and calibration.
 ## Honest weaknesses to discuss
 
 Say: “The current rules are a narrow baseline developed on these views. They need independent validation.” Do not say “It detects every missing part.” Say: “The overlay shows expected component footprints, with visual evidence.” Do not say “I trained an instance segmentation model.” Say: “The architecture explains calibration and 3D measurement, but the code does not measure millimetres.” Do not present unit-test success or selected-image agreement as general detection accuracy.
+
+## Final revision discussion
+
+The final suite has 40 passing tests. Edge/ECC alignment worked on all five development images, including the two original CAD/real pairs that SIFT alone rejected. It recovered one intact washer, bringing the totals to 58 present, 4 absent, 76 uncertain and 22 not-visible. I did not lower the presence threshold to inflate coverage. TestImage3 still has a head-like boundary but lost interior texture, so I flag the appearance anomaly and preserve uncertainty. I would ask for another view or a verified removal annotation before claiming that the physical fastener is absent.

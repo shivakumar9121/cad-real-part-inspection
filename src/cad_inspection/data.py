@@ -66,6 +66,8 @@ def read_parts(path, mask_name):
 
 
 def read_mask(path, parts, target_size):
+    if Path(path).suffix.lower() in ('.jpg', '.jpeg'):
+        raise InputError('JPEG is lossy and cannot preserve stencil IDs; use the original BMP or PNG mask.')
     try:
         with Image.open(path) as im:
             a = np.array(im.convert('RGB') if im.mode == 'P' else im)

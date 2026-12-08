@@ -20,7 +20,9 @@ def overlay(image, labels, rows, title):
     if labels is not None:
         for r in rows:
             region,area=largest_region(labels==r['part_id'])
-            if area<10:continue
+            # Tiny/fragmented labels remain in the table without asserting a
+            # misleading image location from a handful of boundary pixels.
+            if area<60 or r.get('largest_fraction',1)<.45:continue
             contours,_=cv2.findContours(region,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
             color=COLORS[r['status']]
             if r['status']=='present':
@@ -101,6 +103,8 @@ def write_report(result,output):
 <table><thead><tr><th>ID</th><th>Part</th><th>Status</th><th>Boundary support</th><th>Reason</th></tr></thead><tbody>{rows}</tbody></table>
 <h2>Reproducibility and alignment</h2><pre>{escape(json.dumps(result.diagnostics,indent=2))}</pre></html>'''
     (out/'report.html').write_text(html,encoding='utf-8')
+    from .excel import write_excel
+    write_excel(result, out/'inspection_report.xlsx')
     return counts
 
 

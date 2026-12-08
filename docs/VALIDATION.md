@@ -1,47 +1,41 @@
-# Executed validation and limits
+# Executed validation and limitations
 
-Validation was performed on 7 December 2026 using Python 3.13.2 on Windows. Direct package versions are pinned in `requirements.txt`; the complete development environment is recorded in `requirements-lock.txt`.
+Final validation: 8 December 2026, Python 3.13.2 on Windows. The prior source baseline is commit `25ef8df7661183d645f09d22756ef12029b2f1b9`. Both versions use the original lossless masks and photographs. No official missing-part ground truth was supplied.
 
-## Actual dataset execution
+## Validated changes
 
-The original downloaded PNG/BMP/JSON files and the extracted TestCase2 ZIP were inspected directly. All five real photographs were processed at a maximum width of 1200 pixels. The supplied same-view framing was visually checked, and the demonstrated runs use explicit `prealigned` mode with silhouette validation. Original dimensions and SHA-256 fingerprints are in the private reports.
+- Automatic registration now proposes multiscale gradient-template matches and refines suitable candidates with affine ECC. SIFT/RANSAC remains available. Independent geometry, silhouette, image-coverage and correlation gates reject unreliable fits. No automatic identity fallback is used.
+- A reference-relative appearance-anomaly flag identifies substantial changes, including the edited top-left head in TestImage3. Texture loss with a surviving outline remains uncertain because paint/editing, occlusion and physical absence cannot be distinguished reliably from this view.
+- Better alignment recovered the intact top-left washer in TestImage3 as present. Presence/absence thresholds were not relaxed to increase coverage.
+- Excel reports contain Summary, All Parts, Review Required, Registration and Input Files sheets. Part names are literal text, including names starting with `=`. Excel downloads are available in Streamlit.
+- Tiny or highly fragmented labels remain in all report tables; overlays omit unreliable locations. Zero original mask pixels still mean not-visible. Uninspectable fragments are not relabeled as proven hidden or missing.
 
-Automatic SIFT registration was also executed on the two original CAD/real view pairs. It found 0 and 2 ratio-test matches respectively, so both were correctly rejected before inspection. The reported dataset results therefore depend on the explicitly checked prealigned views; they are not evidence of general automatic CAD-to-real registration.
+## All five original images executed
 
-- Case 1 reference: 14 present, 0 absent, 15 uncertain, 3 not-visible.
-- Case 1 first modified image: 12 present, 2 absent, 15 uncertain, 3 not-visible.
-- Case 1 second modified image: 13 present, 0 absent, 16 uncertain, 3 not-visible.
-- Case 1 third modified image: 12 present, 0 absent, 17 uncertain, 3 not-visible.
-- Case 2 real image: 6 present, 2 absent, 14 uncertain, 10 not-visible.
+Every final run used **automatic** registration at width 1200. All five passed independent gates using multiscale edges plus affine ECC. Foreground gradient correlations ranged from approximately 0.546 to 0.683, and silhouette support from approximately 0.963 to 0.986. These are alignment evidence, not probabilities of correct inspection.
 
-There are 160 component-image rows, not 160 independent physical parts or photographs: 57 present, 4 absent, 77 uncertain and 22 not-visible. A component repeated across four related photographs is counted four times.
+- Case 1 reference: **14 present, 0 absent, 15 uncertain, 3 not-visible**. Counts unchanged.
+- Case 1 first modified image: **12 present, 2 absent, 15 uncertain, 3 not-visible**. Both erased top-right footprints retained as absent.
+- Case 1 second modified image: **13 present, 0 absent, 16 uncertain, 3 not-visible**. Head retained as present; changed washer remains uncertain.
+- Case 1 third modified image: **13 present, 0 absent, 16 uncertain, 3 not-visible**. Intact washer improved from uncertain to present. Edited head remains uncertain with an appearance-anomaly explanation.
+- Case 2: **6 present, 2 absent, 14 uncertain, 10 not-visible**. Both upper holes retained as absent; both lower heads remain present.
 
-The first modified image's erased top-right washer and head are absent according to the image evidence. In the second modified image, the head remains present while its changed washer is uncertain. The third modified image's edited top-left head is uncertain; its remaining washer also falls slightly below the shape threshold. Case 2's two upper holes are classified absent and the two lower heads present. These observations concern image footprints, not proof about occluded physical objects.
+Totals changed from 57 present / 4 absent / 77 uncertain / 22 not-visible to **58 / 4 / 76 / 22**. These 160 rows include repeated components across related images; they are not 160 independent photographs or physical parts. The machine-readable [comparison](validation_summary.json) records the only changed presence decision. Per-image CSV/JSON/Excel, overlays, crops and before/after CSV are in the submission output folder.
 
-## Visual review and ground truth
+The baseline SIFT-only automatic path rejected both original CAD/real pairs, with 0 and 2 matches. Its reported part results used an explicit checked-translation assumption. The final system aligns the supplied views automatically; this does not establish arbitrary-pose or general 3D registration capability.
 
-The assignment JSON files identify parts; they are **not defect ground truth**. There are no supplied official missing-part annotations. During development, a selected clearly observable subset was visually reviewed by the developer with AI assistance. It contains 49 binary judgments and one ambiguous edited head. The latter is excluded from binary metrics. This subset includes the prominent front parts and main structures; it does not label all tiny/internal components.
+## Software verification
 
-The final algorithm agrees on 43 reviewed present decisions and 4 reviewed absent decisions, and abstains on 2 reviewed present washers. That is 47 decided cases out of 49 reviewed binary cases, with no disagreements among those 47. On this selected development subset, absence precision, recall and F1 are all 1.0, and decision coverage is 47/49. **These numbers are not held-out accuracy, are not independent validation, and must not be presented as 100% detection performance.** There are only four reviewed missing component footprints, rules were revised using the same images, and many predictions remain unreviewed. The detailed annotations and agreement JSON stay in the private report bundle.
+**40 automated tests passed locally in 17.03 seconds.** Coverage includes mask/JSON validation, categorical interpolation, JPEG-mask rejection, alpha compositing, ZIP safety, zero/tiny/fragmented regions, registration rejection, known scale/translation recovery within four pixels, mirrored/collapsed/excessive-perspective rejection, unrelated-noise rejection, clipped-frame abstention, ECC convergence failure, hole evidence, ambiguous changes, complete reports, CSV/Excel formula safety, Excel readback, abstention-aware metrics and Streamlit initialization/manifest execution.
 
-## Development failures and fixes
+All five photographs were executed again after the final code changes. The editable package built successfully and dependency consistency passed. An initial restricted-network build could not fetch a build dependency; installation succeeded with network access. No algorithm or test change was required for that environment issue. The public GitHub Actions workflow runs the same suite; the final commit and run status are recorded in the delivery record.
 
-The initial boundary-only logic incorrectly supported one upper hole as a present fastener. The hole rim supplied nearby edges. A separate smaller dark elliptical-region check corrected that case. Broken weak-contrast Canny rims also required a local intensity-region candidate, with contrast, smoothness and geometric gates.
+Synthetic tests establish behavior on their fixtures, not detection accuracy on unseen industrial data. The notebook uses the same package; hosted Colab execution is not claimed.
 
-The initial changed-region rule supported an edited head because its outer boundary survived. Texture-retention evidence now routes that ambiguous region to uncertain. This is a correction informed by the development examples, not a claim of general robustness.
+## Review subset and limitations
 
-The first automated test run had two test failures: Streamlit's default three-second cold-start timeout was too short, and a test incorrectly assumed the simple synthetic scene could not yield SIFT correspondences. The timeout was increased to 30 seconds and the rejection test now uses a genuinely featureless target; accepted transforms must expose measured inliers. The subsequent complete test suite passed.
+The same developer-reviewed subset contains 49 binary judgments and one ambiguous edited head excluded from binary metrics. Agreement increased from 47/49 decided judgments to 48/49; one reviewed present washer remains uncertain, with no opposite-label disagreements on this selected subset. This is development agreement, **not independent or held-out accuracy**. These examples informed development, only four missing footprints are reviewed, and most uninspectable entries have no binary labels.
 
-## What the tests establish
+Absence evidence concerns an expected visible footprint. It is not proof of physical absence behind an occluder or elsewhere in the scene. There is no global displaced-part search, real-image semantic segmentation, per-part occlusion estimation, physical scale, 3D CAD geometry, calibrated camera or measurement ground truth. Position/dimension inspection remains the documented Problem Statement 2 architecture. Repeated contours, glare, blur and changed viewpoints remain risks. More confident binary output without evidence was deliberately not adopted.
 
-Automated tests cover red-channel decoding, label-preserving resize, aspect-ratio mismatch, unknown IDs, invalid/duplicate JSON, alpha compositing, ZIP traversal/size rejection, invisible/tiny parts, blank-target abstention, automatic-registration behavior, hole evidence, ambiguous changes, report generation, CSV escaping, abstention-aware evaluation and Streamlit initialization/manifest execution.
-
-Synthetic fixtures exercise software behavior; they do not estimate accuracy on unseen manufacturing images. The synthetic demo and actual assignment runs are kept separate. The exact latest test count and publication check are recorded in the delivery record.
-
-The final local suite passed all 28 tests. The README's dependency-installation, synthetic-demo generation, batch execution and test commands were executed. The live Streamlit server was opened in Chrome and completed TestCase2 with 6 present, 2 absent, 14 uncertain and 10 not-visible, matching the batch output. The first restricted-process server could not be reached by Chrome; rerunning locally with the appropriate process access resolved the connectivity issue without changing the app.
-
-## Remaining validation gaps
-
-There is no independent test split, certified complete reference, calibrated camera, 3D geometry, measurement ground truth or production capture variation. The current implementation does not estimate per-part occlusion, perform a global search for moved parts or solve arbitrary 3D pose. Automatic SIFT registration is available but not a guaranteed route across the CAD/real appearance gap. Local shape support can be fooled by clutter and repeated parts. Threshold sensitivity and generalization need systematic held-out experiments. Hosted Colab execution is not claimed; its notebook invokes the same locally tested code.
-
-Original data, component mappings and real-image overlays are deliberately excluded from GitHub. They are supplied separately in the submission report package. The public repository contains code, synthetic-data generation, tests, documentation and the proposed architecture.
+Company photographs, masks and real-image reports are excluded from public GitHub. Review outputs are shared separately through authorized Drive links. Original full-resolution input copies are retained locally and excluded from the final review-output ZIP to minimize redistribution.

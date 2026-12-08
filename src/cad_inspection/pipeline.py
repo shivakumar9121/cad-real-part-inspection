@@ -79,7 +79,7 @@ def inspect(cad_path, real_path, mask_path, mapping_path, *, reference_path=None
                      'status':status,'reason':reason,**e})
     paths={'cad':cad_path,'real':real_path,'mask':mask_path,'mapping':mapping_path}
     if reference_path:paths['reference']=reference_path
-    diag={'schema_version':1,'inputs':{k:fingerprint(v) for k,v in paths.items()},
+    diag={'schema_version':2,'inputs':{k:fingerprint(v) for k,v in paths.items()},
           'original_cad_size':[w,h],'processing_size':list(size),'mask_encoding':encoding,
           'registration':reg,'reference_registration':ref_diag,'thresholds':t.to_dict(),'warnings':warnings,
           'score_notice':'Boundary support and hole scores are heuristic evidence, not calibrated confidence or probability.',

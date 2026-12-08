@@ -39,7 +39,7 @@ def test_auto_registration_does_not_assume_identity(scene):
 
 def test_auto_registration_has_measured_inliers_when_accepted(scene):
     result=inspect(**scene,registration='auto')
-    if result.diagnostics['registration']['accepted']:
+    if result.diagnostics['registration']['accepted'] and result.diagnostics['registration']['method'].startswith('SIFT'):
         assert result.diagnostics['registration']['inliers']>=12
         assert result.diagnostics['registration']['inlier_spread']>=.04
 
@@ -81,6 +81,7 @@ def test_appearance_change_with_texture_loss_abstains():
     e=dict(original_pixels=500,alignment_accepted=True,area=500,largest_fraction=1,
            boundary_support=.95,changed_fraction=.7,reference_support=.95,interior_std=15,texture_retention=.5)
     assert decide(e,Thresholds())[0]=='uncertain'
+    assert 'Appearance anomaly' in decide(e,Thresholds())[1]
 
 
 def test_abstentions_count_against_defect_recall():

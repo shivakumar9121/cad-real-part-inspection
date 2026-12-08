@@ -1,0 +1,36 @@
+{
+  "baseline_commit": "25ef8df7661183d645f09d22756ef12029b2f1b9",
+  "date": "2026-12-08",
+  "data": "All five original real images; original lossless BMP masks",
+  "baseline_mode": "explicit checked prealigned translation",
+  "final_mode": "automatic multiscale edges with gated affine ECC",
+  "counts_before": {
+    "uncertain": 77,
+    "present": 57,
+    "not-visible": 22,
+    "absent": 4
+  },
+  "counts_after": {
+    "uncertain": 76,
+    "present": 58,
+    "not-visible": 22,
+    "absent": 4
+  },
+  "changed_decisions": [
+    {
+      "case": "case1_BG_00_TestImage3",
+      "part_id": 7,
+      "part_name": "large_washer_4",
+      "before": "uncertain",
+      "after": "present",
+      "reason": "Expected visible boundary is supported by real-image edges."
+    }
+  ],
+  "review_subset": {
+    "binary_labels": 49,
+    "agreement": 48,
+    "abstained": 1,
+    "notice": "Developer review, not official or independent ground truth. Ambiguous TestImage3 head excluded from binary metrics."
+  },
+  "automatic_alignment_accepted": 5
+}

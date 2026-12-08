@@ -28,67 +28,96 @@ def silhouette(labels):
 
 
 def register(cad, real, labels, mode='auto'):
+    from .edge_registration import gradient, plausible, correlation, template_proposals, refine_affine
+    if mode not in ('auto', 'prealigned'):
+        raise ValueError('registration must be auto or prealigned')
     h, w = cad.shape[:2]
-    real_edges = edges(real)
-    dist = cv2.distanceTransform((real_edges == 0).astype(np.uint8), cv2.DIST_L2, 3)
-    candidates = []
     diag = {'mode': mode, 'accepted': False, 'matches': 0, 'inliers': 0}
     if not np.any(labels > 0):
         diag['reason'] = 'No visible component pixels in the mask; no transform can be validated.'
         return None, diag
+    real_edges = edges(real)
+    dist = cv2.distanceTransform((real_edges == 0).astype(np.uint8), cv2.DIST_L2, 3)
+    yy, xx = np.where(silhouette(labels))
+    points = np.float32(np.c_[xx, yy])[None]
+    foreground, _ = largest_region(labels > 0)
+    foreground = cv2.dilate(foreground, np.ones((15, 15), np.uint8))
+    cg, rg = gradient(cad), gradient(real)
+
+    def assess(H, method):
+        if not plausible(H, (h, w)):
+            return None
+        p = cv2.perspectiveTransform(points, H)[0]
+        px, py = np.rint(p[:, 0]).astype(int), np.rint(p[:, 1]).astype(int)
+        valid = (px >= 0) & (px < w) & (py >= 0) & (py < h)
+        distances = np.full(len(px), 30., float)
+        distances[valid] = dist[py[valid], px[valid]]
+        return {'method': method, 'matrix': H.tolist(),
+                'boundary_support': float(np.mean(distances <= 4)),
+                'clipped_edge_distance_px': float(np.minimum(distances, 12).mean()),
+                'silhouette_in_frame': float(valid.mean()),
+                'gradient_correlation': correlation(cg, rg, foreground, H)}
+
+    candidates = []
     if mode == 'prealigned':
-        # A documented operator assertion, never an automatic identity fallback.
+        # Explicit same-view assertion, preserving the documented translation fit.
         for dy in range(-12, 13, 2):
             for dx in range(-12, 13, 2):
-                candidates.append(np.array([[1, 0, dx], [0, 1, dy], [0, 0, 1]], dtype=float))
-    elif mode == 'auto':
+                H = np.array([[1, 0, dx], [0, 1, dy], [0, 0, 1]], float)
+                # Avoid expensive full-image correlation for all 169 translations.
+                p = points[0] + [dx, dy]
+                px, py = p[:, 0].astype(int), p[:, 1].astype(int)
+                valid = (px >= 0) & (px < w) & (py >= 0) & (py < h)
+                ds = np.full(len(px), 30., float)
+                ds[valid] = dist[py[valid], px[valid]]
+                candidates.append((float(np.minimum(ds, 12).mean()), H))
+        H = min(candidates, key=lambda item: item[0])[1]
+        measured = [assess(H, 'checked-translation')]
+    else:
         cv2.setRNGSeed(17)
         sift = cv2.SIFT_create(nfeatures=5000)
-        a, da = sift.detectAndCompute(gray(cad), (labels > 0).astype(np.uint8) * 255)
+        a, da = sift.detectAndCompute(gray(cad), (labels > 0).astype(np.uint8)*255)
         b, db = sift.detectAndCompute(gray(real), None)
         if da is not None and db is not None and len(db) >= 2:
             pairs = cv2.BFMatcher().knnMatch(da, db, k=2)
-            good = [pair[0] for pair in pairs if len(pair) == 2 and pair[0].distance < .72 * pair[1].distance]
+            good = [pair[0] for pair in pairs if len(pair) == 2 and pair[0].distance < .72*pair[1].distance]
             diag['matches'] = len(good)
             if len(good) >= 12:
                 src = np.float32([a[m.queryIdx].pt for m in good])
                 dst = np.float32([b[m.trainIdx].pt for m in good])
                 H, ok = cv2.findHomography(src, dst, cv2.RANSAC, 3)
-                if H is not None and ok is not None and np.isfinite(H).all():
+                if H is not None and ok is not None:
                     ii = ok.ravel().astype(bool)
-                    diag['inliers'] = int(ii.sum())
-                    hull = cv2.convexHull(src[ii])
-                    spread = cv2.contourArea(hull) / (h * w)
-                    diag['inlier_spread'] = spread
-                    corners = np.float32([[0,0],[w,0],[w,h],[0,h]])
-                    warped = cv2.perspectiveTransform(corners[None], H)[0]
-                    area_ratio = abs(cv2.contourArea(warped)) / (h*w)
-                    if ii.sum() >= 12 and ii.mean() >= .4 and spread >= .04 and .3 < area_ratio < 3 and cv2.isContourConvex(warped):
-                        candidates.append(H)
-    else:
-        raise ValueError('registration must be auto or prealigned')
-    border = silhouette(labels)
-    yy, xx = np.where(border)
-    points = np.float32(np.c_[xx, yy])[None]
-    best = None
-    for H in candidates:
-        p = cv2.perspectiveTransform(points, H)[0]
-        px, py = np.rint(p[:,0]).astype(int), np.rint(p[:,1]).astype(int)
-        valid = (px>=0)&(py>=0)&(px<w)&(py<h)
-        distances = np.full(len(px), 30., float)
-        distances[valid] = dist[py[valid], px[valid]]
-        support = float(np.mean(distances <= 4)) if len(px) else 0.
-        cost = float(np.minimum(distances, 12).mean()) if len(px) else 12.
-        if best is None or cost < best[0]:
-            best = (cost, support, H)
-    if best is None:
-        diag['reason'] = 'Insufficient distributed feature correspondences; no safe transform.'
+                    spread = cv2.contourArea(cv2.convexHull(src[ii]))/(h*w)
+                    diag.update(inliers=int(ii.sum()), inlier_fraction=float(ii.mean()), inlier_spread=float(spread))
+                    if ii.sum() >= 12 and ii.mean() >= .4 and spread >= .04:
+                        candidates.append(('SIFT-RANSAC', H))
+        for score, H in template_proposals(cg, rg, foreground):
+            candidates.append(('multiscale-edges', H))
+        measured = []
+        for method, H in candidates:
+            coarse = assess(H, method)
+            if coarse is None:
+                continue
+            measured.append(coarse)
+            refined = refine_affine(cg, rg, foreground, H)
+            if refined is not None:
+                fit = assess(refined, method+'+ECC')
+                if (fit is not None and fit['gradient_correlation'] > coarse['gradient_correlation']+.005
+                        and fit['clipped_edge_distance_px'] <= coarse['clipped_edge_distance_px']+1):
+                    measured.append(fit)
+    measured = [m for m in measured if m is not None]
+    diag['candidates'] = measured
+    accepted = [m for m in measured if m['boundary_support'] >= .60
+                and m['clipped_edge_distance_px'] <= 4 and m['silhouette_in_frame'] >= .95
+                and (mode == 'prealigned' or m['gradient_correlation'] >= .18)]
+    if not accepted:
+        diag['reason'] = 'No candidate passed geometry, coverage, silhouette and appearance checks; abstain.'
         return None, diag
-    cost, support, H = best
-    diag.update(boundary_support=support, clipped_edge_distance_px=cost, matrix=H.tolist())
-    diag['accepted'] = support >= .60 and cost <= 4
-    diag['reason'] = 'Silhouette alignment passed.' if diag['accepted'] else 'Silhouette alignment failed; abstain.'
-    return (H if diag['accepted'] else None), diag
+    best = max(accepted, key=lambda m: m['gradient_correlation']-.03*m['clipped_edge_distance_px'])
+    diag.update(best)
+    diag.update(accepted=True, reason='Transform passed geometric and edge-evidence checks.')
+    return np.array(best['matrix'], float), diag
 
 
 def align_reference(reference, real, labels):

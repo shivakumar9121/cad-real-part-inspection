@@ -49,7 +49,7 @@ else:
     mapping=cols[1].file_uploader('Part mapping JSON',type=['json'],key='mapping')
     reference=st.file_uploader('Optional real reference photograph',type=['png','jpg','jpeg','webp'],key='reference')
     aligned=st.checkbox('I verified that CAD and real images show the same view, scale and framing')
-    st.caption('Unchecked: SIFT/RANSAC must establish alignment. Checked: a small translation is fitted and silhouette alignment must still pass.')
+    st.caption('Unchecked: automatic feature or multiscale edge alignment must pass validation; ECC may refine the fit. Checked: a small translation is fitted and silhouette alignment must still pass.')
     run=st.button('Run inspection',disabled=not all(x is not None for x in [cad,real,mask,mapping]),type='primary')
     if run:
         try:
@@ -74,11 +74,14 @@ if 'result' in st.session_state:
     for col,status in zip(cols,['present','absent','uncertain','not-visible']):col.metric(status.title(),int((frame.status==status).sum()))
     if not result.diagnostics['registration']['accepted']:st.warning('Alignment failed. No real-image component positions are asserted.')
     for warning in result.diagnostics['warnings']:st.warning(warning)
+    anomalies=[r['part_name'] for r in result.rows if r.get('appearance_anomaly')]
+    if anomalies:st.info('Appearance changes detected: '+', '.join(anomalies)+'. Check the evidence and component crops before deciding physical absence.')
     with zipfile.ZipFile(io.BytesIO(st.session_state['report_zip'])) as z:
         a,b=st.columns(2)
         a.image(z.read('cad_overlay.png'),caption='Expected CAD component regions')
         b.image(z.read('real_overlay.png'),caption='Real image: expected footprints, with stencil IDs')
         st.download_button('Download part CSV',z.read('parts.csv'),'parts.csv','text/csv')
+        st.download_button('Download Excel report',z.read('inspection_report.xlsx'),'inspection_report.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     status_filter=st.multiselect('Filter statuses',list(frame.status.unique()),default=list(frame.status.unique()))
     st.dataframe(frame[frame.status.isin(status_filter)][['part_id','part_name','status','reason']],hide_index=True,width='stretch')
     st.download_button('Download full report and overlays',st.session_state['report_zip'],'inspection-report.zip','application/zip')

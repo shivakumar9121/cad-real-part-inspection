@@ -7,6 +7,7 @@ click==8.5.1
 colorama==0.4.6
 contourpy==1.4.0
 cycler==0.12.1
+et_xmlfile==2.0.0
 fonttools==4.69.1
 h11==0.16.0
 idna==3.21
@@ -24,6 +25,7 @@ narwhals==2.30.0
 networkx==3.7
 numpy==2.5.5
 opencv-python-headless==5.1.0.95
+openpyxl==3.1.5
 packaging==26.4
 pandas==3.1.2
 pillow==13.0.0

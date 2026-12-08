@@ -114,6 +114,8 @@ def decide(e, t):
             return 'absent','Reference-supported boundary disappeared; changed footprint is nearly uniform.'
         if support>=.85 and e.get('texture_retention',0)>=.75:
             return 'present','Strong shape support despite changed appearance; inspect placement separately.'
+        if support>=t.present_support and e.get('texture_retention',1)<.75:
+            return 'uncertain','Appearance anomaly: boundary remains but interior texture was lost; editing, occlusion and absence are not separable from this view.'
         return 'uncertain','Appearance changed, but change alone does not establish absence.'
     if support>=t.present_support:
         return 'present','Expected visible boundary is supported by real-image edges.'
@@ -139,4 +141,5 @@ def measure(region, real, reference, thresholds):
         diff=np.max(np.abs(real.astype(np.int16)-reference.astype(np.int16)),axis=2)
         result['changed_fraction']=float(np.mean(diff[region>0]>25))
         result['mean_abs_change']=float(np.mean(diff[region>0]))
+        result['appearance_anomaly']=bool(result['changed_fraction']>=thresholds.change_fraction)
     return result

@@ -8,7 +8,7 @@
 - [x] Failure cases investigated and corrected; no fabricated confidence percentages.
 - [x] Automated input, algorithm, reporting and UI tests executed.
 - [x] Problem Statement 2 architecture supplied as SVG/PNG and technical explanation.
-- [x] README, methodology, validation record, notebook and interview guide included.
+- [x] README, methodology, validation record and notebook included.
 - [x] Dataset images, private reports, credentials and local paths excluded from public source.
 
 For the exact latest test result, repository commit and remote verification, consult the delivered `DELIVERY.md`. The architecture is proposed work; this project does not implement calibrated physical measurements. No official ground truth or independent performance estimate is available. Review the uncertain parts before making any manufacturing decision.

@@ -71,7 +71,6 @@ See [validation](docs/VALIDATION.md) for the actual executed checks, aggregate r
 - [Method and decision rules](docs/METHODOLOGY.md)
 - [Position and dimension architecture](docs/ARCHITECTURE.md)
 - [Validation and limitations](docs/VALIDATION.md)
-- [Interview guide: walkthrough, 30 questions, two talks](docs/INTERVIEW.md)
 - [Colab notebook](notebooks/inspection.ipynb)
 - [Submission checklist](docs/SUBMISSION.md)
 
@@ -95,7 +94,7 @@ src/cad_inspection/
   cli.py                       Explicit manifest batch runner
 scripts/                       Manifest and synthetic-demo creation
 notebooks/                     Colab workflow
-docs/                          Method, architecture, validation, interview
+docs/                          Method, architecture, validation
 tests/                         Input, algorithm, report and app tests
 ```
 

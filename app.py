@@ -49,7 +49,7 @@ else:
     mapping=cols[1].file_uploader('Part mapping JSON',type=['json'],key='mapping')
     reference=st.file_uploader('Optional real reference photograph',type=['png','jpg','jpeg','webp'],key='reference')
     aligned=st.checkbox('I verified that CAD and real images show the same view, scale and framing')
-    st.caption('Unchecked: SIFT/RANSAC must establish alignment. Checked: a small translation is fitted and silhouette alignment must still pass.')
+    st.caption('Unchecked: automatic SIFT/RANSAC + multiscale Sobel edge + ECC registration. Checked: local translation + ECC with silhouette validation.')
     run=st.button('Run inspection',disabled=not all(x is not None for x in [cad,real,mask,mapping]),type='primary')
     if run:
         try:
@@ -75,13 +75,30 @@ if 'result' in st.session_state:
     if not result.diagnostics['registration']['accepted']:st.warning('Alignment failed. No real-image component positions are asserted.')
     for warning in result.diagnostics['warnings']:st.warning(warning)
     with zipfile.ZipFile(io.BytesIO(st.session_state['report_zip'])) as z:
-        a,b=st.columns(2)
-        a.image(z.read('cad_overlay.png'),caption='Expected CAD component regions')
-        b.image(z.read('real_overlay.png'),caption='Real image: expected footprints, with stencil IDs')
-        st.download_button('Download part CSV',z.read('parts.csv'),'parts.csv','text/csv')
+        tab1, tab2, tab3 = st.tabs(['Side-by-Side Overlays', 'Present / Absent Breakdown', 'Component-Wise Crops'])
+        with tab1:
+            a, b = st.columns(2)
+            a.image(z.read('cad_overlay.png'), caption='Expected CAD component regions')
+            b.image(z.read('real_overlay.png'), caption='Real image: expected footprints, with stencil IDs')
+        with tab2:
+            c1, c2 = st.columns(2)
+            c1.image(z.read('present_overlay.png'), caption='Present components only')
+            c2.image(z.read('absent_overlay.png'), caption='Absent components only')
+        with tab3:
+            if 'component_crops_grid.png' in z.namelist():
+                st.image(z.read('component_crops_grid.png'), caption='Zoomed CAD vs. Real component verification grid')
+        dl1, dl2, dl3 = st.columns(3)
+        dl1.download_button('Download part CSV', z.read('parts.csv'), 'parts.csv', 'text/csv')
+        if 'report.xlsx' in z.namelist():
+            dl2.download_button(
+                'Download Excel report (.xlsx)',
+                z.read('report.xlsx'),
+                'inspection_report.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            )
+        dl3.download_button('Download full report ZIP', st.session_state['report_zip'], 'inspection-report.zip', 'application/zip')
     status_filter=st.multiselect('Filter statuses',list(frame.status.unique()),default=list(frame.status.unique()))
     st.dataframe(frame[frame.status.isin(status_filter)][['part_id','part_name','status','reason']],hide_index=True,width='stretch')
-    st.download_button('Download full report and overlays',st.session_state['report_zip'],'inspection-report.zip','application/zip')
     with st.expander('Evidence and reproducibility'):
         st.dataframe(frame,hide_index=True)
         st.json(result.diagnostics)

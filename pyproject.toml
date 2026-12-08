@@ -7,7 +7,7 @@ name = "cad-real-part-inspection"
 version = "0.1.0"
 description = "Conservative, evidence-based CAD-guided image inspection"
 requires-python = ">=3.12"
-dependencies = ["numpy>=1.26", "opencv-python-headless>=4.10", "Pillow>=10", "pandas>=2", "streamlit>=1.40"]
+dependencies = ["numpy>=1.26", "opencv-python-headless>=4.10", "Pillow>=10", "pandas>=2", "openpyxl>=3.1", "streamlit>=1.40"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]

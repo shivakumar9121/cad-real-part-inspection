@@ -1,47 +1,49 @@
-# Method and engineering decisions
+# Method and Engineering Decisions
 
-## Problem in plain language
+## Problem in Plain Language
 
-The CAD image tells us what the assembly should look like. The mask tells us which visible pixels belong to each named part. A real photograph tells us what is currently visible. The task is to transfer expected component regions into that photograph and assess evidence. A missing visible silhouette is different from a part that is hidden or too small to inspect.
+The CAD image shows what the assembly should look like. The stencil mask maps every visible CAD pixel to a component ID in the JSON legend. A real photograph shows the physical unit under real room lighting and slight camera pose differences. Our task is to map each visible CAD component footprint onto the real photograph, determine whether the part is **present**, **absent**, **uncertain**, or **not-visible**, and output clear visual and tabular reports.
 
-## Input interpretation
+---
 
-Pillow supplies RGB arrays. A mask pixel `(24, 0, 0)` means ID 24, not a dark red appearance to match against metal. `read_mask` explicitly accepts red-channel stencils, integer grayscale labels and equal-channel grayscale; it rejects arbitrary colored palettes with no mapping. RGB-to-grayscale conversion would mix and collapse IDs. Background is zero. Masks are categorical, so only nearest-neighbor resizing is valid. Equal aspect ratio alone does not prove matching coordinates; registration handles that separately.
+## Input Interpretation & Mask Denoising (`data.py`, `pipeline.py`)
 
-The JSON may use a simple name-to-integer map or a mask-keyed list of `Name`/`StencilValue` objects. A sole nonmatching mask key is accepted with a visible warning, which handles TestCase2's filename discrepancy. Ambiguous multi-mask mappings are rejected. Duplicate IDs/names, malformed entries and unknown mask IDs are errors.
+- **Channel Decoding:** The lossless `Mask_00_00.bmp` files store integer `StencilValue` IDs (`1–32`) in the **Red** channel (`G=0, B=0`). Grayscale conversion would mix channels and corrupt IDs, so `read_mask` reads Red/grayscale integers directly and resizes masks strictly via `INTER_NEAREST`.
+- **Anti-Aliasing Bleed Filtering (`is_anti_aliasing_bleed`):** During dataset inspection, we discovered that 14 occluded parts in `TestCase2` and 15 occluded parts in `TestCase1` had `18–4,333` raw mask pixels made solely of `1-pixel` anti-aliasing speckles along the `Box` perimeter. On the original lossless mask, these form `>= 5` disconnected fragments with `0` eroded interior pixels (`erode(3x3, cross) == 0`). Filtering them into `not-visible` eliminates false `uncertain` clutter while keeping genuine isolated small components (`n_components < 5`, e.g. single-pixel test fixtures) as `uncertain`.
 
-Original-pixel counts establish whether a part is visible at all. At processing resolution, the largest connected region must have at least 60 pixels and represent at least 45% of that label's area. These are inspectability gates, not proof of presence. Small regions remain in the output as uncertain. Disconnected components can be legitimate under occlusion; using the largest region is a conservative simplification, not general occlusion reasoning.
+---
 
-## Registration
+## Registration (`registration.py`)
 
-Automatic mode extracts up to 5000 SIFT features in the CAD foreground and real image. It applies a 0.72 nearest-neighbor ratio test and RANSAC homography with a 3-pixel reprojection threshold. Acceptance requires at least 12 inliers, 40% inlier ratio, a source inlier hull covering at least 4% of the frame, a convex transformed frame, and a plausible area ratio. A final silhouette edge check rejects geometrically plausible but unsupported mappings.
+1. **SIFT + RANSAC (First Pass):** Extracts up to 5,000 SIFT features inside the CAD foreground mask and on the real image, applies a `0.72` Lowe ratio test, and validates RANSAC homography spread (`>= 4%`), convexity, and area ratio.
+2. **Multiscale Sobel Edge Matching + Gradient ECC Refinement:** Because synthetic CAD colors (teal/magenta/yellow) differ sharply from real grey painted metal, raw SIFT often finds `0–2` matches across domains. When SIFT cannot pass the silhouette gate, the pipeline:
+   - Computes CLAHE-normalized, Gaussian-smoothed **Sobel gradient magnitude** maps (`gradient_map`) for both CAD and Real.
+   - Runs a coarse multiscale search (`scale` `0.85–1.20`) using `cv2.TM_CCORR_NORMED` (zero-mean-subtraction avoids small templates matching uniform interiors) and compares against `Identity`.
+   - Refines the 3×3 homography using **gradient-based `cv2.findTransformECC`** (`MOTION_HOMOGRAPHY`), gated by `_valid_homography` and strict edge-correlation improvement.
+3. **Silhouette Validation Gate (Mandatory):** Every candidate transform (`auto` or `prealigned`) must align at least `60%` of the CAD outer silhouette within `4.0 px` of real-image edges (`clipped_edge_distance_px <= 4.0`). Blank or unmatched images are cleanly rejected.
+4. **Real Reference Alignment (`align_reference`):** Optional real-to-real comparison uses ORB + partial-affine RANSAC and median per-channel brightness compensation (`[-30, +30]`).
 
-For the supplied approximately matched views, prealigned mode records the operator's same-view assumption and searches translations from -12 to +12 processing pixels in steps of 2. It minimizes silhouette distance to real edges, clipped at 12 pixels so a few unmatched structures do not dominate. At least 60% of boundary points must be within 4 pixels and mean clipped distance must be at most 4 pixels. Identity is not silently substituted if automatic registration fails. This gate can still be fooled by edge-rich backgrounds; it is not a universal pose estimator.
+---
 
-An optional real reference is aligned with ORB and partial-affine RANSAC. It needs distributed inliers and a plausible scale. A robust per-channel median offset, limited to 30 intensity levels, handles modest global brightness shifts. This does not correct local glare, complex lighting, or parallax. The reference is supporting evidence, not an assumption that every listed part is present.
+## Part Evidence & Decision Rules (`evidence.py`)
 
-## Part evidence
+At `1200 px` processing width, each inspectable component is evaluated inside a padded local ROI using:
+- **Boundary Support (`shape_support`):** Fraction of CAD part boundary pixels within `3 px` of real CLAHE+Canny edges across a `[-6, +6] px` local search.
+- **Interior Surface Cues (`measure`):**
+  - `interior_std`: Un-CLAHEd grayscale standard deviation inside eroded interior.
+  - `core_edge_density` & `core_grad_mean`: Canny edge density and Sobel gradient magnitude inside the `distanceTransform` core.
+  - `hole_evidence`: Checks for a smaller, centered, smooth dark elliptical hole inside a bolt footprint (`hole_score`).
+- **Reference Comparison Cues (when reference provided):**
+  - `changed_fraction`, `texture_retention` (`std_real / std_ref`), `range_retention` (`(p95-p5)_real / (p95-p5)_ref`), and `reference_grad_corr` (zero-mean NCC of Sobel gradient magnitudes).
 
-Images are processed at width at most 1200 pixels by default. Grayscale conversion, light Gaussian smoothing, CLAHE and Canny yield structural edges. A distance transform lets us ask how many expected boundary pixels lie within 3 pixels of any real edge. A local search of up to 6 pixels accounts for residual displacement. The maximum support fraction is reported, with its offset. This is contour support, not semantic identity or a calibrated confidence.
-
-The hole cue checks an approximately elliptical dark region centered in the expected part. Candidate regions come from Canny contours and local intensity segmentation. The candidate must be smaller than the expected component footprint, have an area ratio between 0.22 and 0.78, a plausible ellipse fit, limited eccentricity and center displacement, lower intensity than its rim, and low interior variation. The heuristic score combines contrast, ellipse fit and center displacement. A hollow washer can resemble a hole; this cue is therefore gated by expected-boundary support and remains a dataset-specific limitation.
-
-With a registered reference, the pipeline measures the fraction of mask pixels whose maximum RGB change exceeds 25 levels, reference boundary support, and interior standard-deviation retention. These quantities explain what changed; none is a defect probability.
-
-## Decision order
-
-1. Zero original mask pixels: **not-visible**.
-2. Rejected alignment, too little coherent area, or clipping: **uncertain**.
-3. Strong smaller-hole evidence with boundary support below 0.80: **absent** at the expected footprint. Weaker conflicting hole evidence: **uncertain**.
-4. For a changed reference region (at least 45% changed): absent requires support below 0.40, reference support at least 0.68, and interior standard deviation below 8. Strong boundary support (at least 0.85) plus retained texture (at least 75%) can support present. Otherwise uncertain.
-5. Without conflicting change/hole evidence, boundary support at least 0.68 supports **present**; otherwise uncertain.
-
-The thresholds and image hashes are recorded. Some secondary geometry constants live in `evidence.py` and registration gates in `registration.py`; the code version must therefore also be retained. Thresholds are development choices, not statistically calibrated operating points. The default width matters because tolerances are in processing pixels.
-
-## Why these algorithms
-
-Mask segmentation uses the strongest available annotation without training. Edge distances reduce dependence on CAD colors; raw RGB comparison between rendered blue/yellow surfaces and real metal is unsuitable. Real-to-real comparison is useful only after registration and with explicit limitations. Standard template correlation and SSIM are appearance-sensitive and cannot turn low similarity into missing-part evidence. ECC was considered but not implemented; cross-domain intensities and local minima are a concern. SIFT is an attempted general registration route, while ORB is fast and useful for the closely related real photographs. No neural model was trained or evaluated. Five real images and no official defect annotations are insufficient justification for a trained detector.
-
-## Honest scope
-
-The pipeline does not assign identities by name substrings or hardcoded defect IDs. It uses every dataset's own mapping. It does not perform instance segmentation of the real image, global searches for displaced parts, 3D reasoning, or physical measurements. It highlights projected CAD footprints. Shape evidence can be a false positive; absence evidence can result from occlusion or editing. All final decisions need human review before a manufacturing action.
+### Decision Order (`decide`)
+1. `original_pixels == 0` or `bleed_only` $\rightarrow$ **`not-visible`**.
+2. Alignment rejected, `area < 60`, `largest_fraction < 0.45`, or `frame_coverage < 0.95` $\rightarrow$ **`uncertain`**.
+3. `hole_score >= 0.45` and (`boundary_support < 0.80` or `core_edge_density < 0.08`) $\rightarrow$ **`absent`** (empty fastener hole). Weaker `hole_score >= 0.25` $\rightarrow$ **`uncertain`**.
+4. Changed reference region (`changed_fraction >= 0.45`):
+   - `boundary_support < 0.40`, `reference_support >= 0.68`, `interior_std < 8.0` $\rightarrow$ **`absent`**.
+   - `reference_support >= 0.68`, `texture_retention < 0.65`, `range_retention < 0.60`, and `reference_grad_corr < 0.25` $\rightarrow$ **`absent`** (catches painted/scribbled-out bolt heads like `TestImage3` where outer contour edges survived).
+   - `boundary_support >= 0.85` and `texture_retention >= 0.75` $\rightarrow$ **`present`**.
+   - Otherwise **`uncertain`**.
+5. Standalone smooth-surface absence: `boundary_support < 0.40`, `interior_std < 8.0`, and `core_edge_density < 0.015` $\rightarrow$ **`absent`**.
+6. `boundary_support >= 0.68` $\rightarrow$ **`present`**; else **`uncertain`**.

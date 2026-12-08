@@ -109,6 +109,28 @@ def largest_region(binary):
     return (cc == idx).astype(np.uint8), area
 
 
+def is_anti_aliasing_bleed(binary, min_fragment_components=5, max_bleed_component_area=250):
+    """Return True if a label consists solely of fragmented 1-px boundary speckles.
+
+    Anti-aliasing along CAD silhouettes creates thin 1-pixel intermediate values
+    that collide with occluded stencil IDs. Isolated single-component test regions
+    (e.g. a single pixel) return False so they continue to be flagged uncertain.
+    """
+    mask_u8 = binary.astype(np.uint8)
+    if not mask_u8.any():
+        return False
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask_u8, connectivity=8)
+    n_comp = count - 1
+    if n_comp < min_fragment_components:
+        return False
+    max_area = int(stats[1:, cv2.CC_STAT_AREA].max())
+    if max_area > max_bleed_component_area:
+        return False
+    struct4 = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], dtype=np.uint8)
+    eroded = cv2.erode(mask_u8, struct4, iterations=1)
+    return int(eroded.sum()) == 0
+
+
 def fingerprint(path):
     p = Path(path)
     return {'name': p.name, 'bytes': p.stat().st_size, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()}

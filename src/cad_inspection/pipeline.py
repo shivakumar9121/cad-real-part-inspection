@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import time
 import cv2
 import numpy as np
-from .data import read_rgb, read_parts, read_mask, largest_region, fingerprint, InputError
+from .data import read_rgb, read_parts, read_mask, largest_region, is_anti_aliasing_bleed, fingerprint, InputError
 from .registration import register, align_reference
 from .evidence import Thresholds, measure, decide
 
@@ -54,29 +54,48 @@ def inspect(cad_path, real_path, mask_path, mapping_path, *, reference_path=None
             reference=np.clip(reference.astype(float)+offset,0,255).astype(np.uint8)
             ref_diag['photometric_offset']=offset.tolist()
     rows=[]
+    struct4 = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], dtype=np.uint8)
     for p in parts:
-        source=(labels==p.value).astype(np.uint8)
-        source_largest,source_area=largest_region(source)
-        all_area=int(source.sum())
-        region,area=largest_region(projected==p.value) if projected is not None else (source_largest,source_area)
-        e={'original_pixels':int((original==p.value).sum()),'cad_pixels':all_area,'area':area,
-           'largest_fraction':source_area/max(1,all_area),'alignment_accepted':bool(reg['accepted'])}
-        if projected is not None and source_area:
+        orig_mask = original == p.value
+        orig_px = int(orig_mask.sum())
+        source = (labels == p.value).astype(np.uint8)
+        source_eroded = int(cv2.erode(source, struct4, iterations=1).sum()) if source.any() else 0
+        bleed_only = bool(orig_px > 0 and is_anti_aliasing_bleed(orig_mask) and source_eroded == 0)
+        source_largest, source_area = largest_region(source)
+        all_area = int(source.sum())
+        region, area = largest_region(projected == p.value) if projected is not None else (source_largest, source_area)
+        e = {
+            'original_pixels': orig_px,
+            'cad_pixels': all_area,
+            'area': area,
+            'largest_fraction': source_area / max(1, all_area),
+            'alignment_accepted': bool(reg['accepted']),
+            'bleed_only': bleed_only,
+        }
+        if not bleed_only and projected is not None and source_area:
             # Sample all source-region pixels, including those outside destination.
-            sy,sx=np.where(source_largest)
-            pts=cv2.perspectiveTransform(np.float32(np.c_[sx,sy])[None],H)[0]
-            e['frame_coverage']=float(np.mean((pts[:,0]>=0)&(pts[:,0]<size[0])&(pts[:,1]>=0)&(pts[:,1]<size[1])))
-        if reg['accepted'] and area>=t.min_area and e['largest_fraction']>=t.min_largest_fraction:
+            sy, sx = np.where(source_largest)
+            pts = cv2.perspectiveTransform(np.float32(np.c_[sx, sy])[None], H)[0]
+            e['frame_coverage'] = float(np.mean((pts[:, 0] >= 0) & (pts[:, 0] < size[0]) & (pts[:, 1] >= 0) & (pts[:, 1] < size[1])))
+        if not bleed_only and reg['accepted'] and area >= t.min_area and e['largest_fraction'] >= t.min_largest_fraction:
             # Work on a bounded ROI to avoid recomputing full-image features per part.
-            y,x=np.where(region); pad=20
-            x0,x1=max(0,int(x.min())-pad),min(size[0],int(x.max())+pad+1)
-            y0,y1=max(0,int(y.min())-pad),min(size[1],int(y.max())+pad+1)
-            roi=np.s_[y0:y1,x0:x1]
-            e.update(measure(region[roi],real[roi],reference[roi] if reference is not None else None,t))
-        status,reason=decide(e,t)
-        rows.append({'part_id':p.value,'part_name':p.name,'cad_listed':True,'cad_visible':e['original_pixels']>0,
-                     'real_presence':{'present':'supported','absent':'absence_evidence','uncertain':'unknown','not-visible':'not_assessable'}[status],
-                     'status':status,'reason':reason,**e})
+            y, x = np.where(region)
+            pad = 20
+            x0, x1 = max(0, int(x.min()) - pad), min(size[0], int(x.max()) + pad + 1)
+            y0, y1 = max(0, int(y.min()) - pad), min(size[1], int(y.max()) + pad + 1)
+            roi = np.s_[y0:y1, x0:x1]
+            e.update(measure(region[roi], real[roi], reference[roi] if reference is not None else None, t))
+        status, reason = decide(e, t)
+        rows.append({
+            'part_id': p.value,
+            'part_name': p.name,
+            'cad_listed': True,
+            'cad_visible': orig_px > 0 and not bleed_only,
+            'real_presence': {'present': 'supported', 'absent': 'absence_evidence', 'uncertain': 'unknown', 'not-visible': 'not_assessable'}[status],
+            'status': status,
+            'reason': reason,
+            **e,
+        })
     paths={'cad':cad_path,'real':real_path,'mask':mask_path,'mapping':mapping_path}
     if reference_path:paths['reference']=reference_path
     diag={'schema_version':1,'inputs':{k:fingerprint(v) for k,v in paths.items()},

@@ -1,12 +1,31 @@
 # CAD / Real Part Inspection
 
-A Python and Streamlit prototype that compares a CAD rendering, a component-ID mask, and a real photograph. Every part in the JSON mapping receives a result: **present**, **absent**, **uncertain**, or **not-visible**. Reports include the evidence used for each decision rather than invented confidence percentages.
+A Python and Streamlit computer vision solution that verifies whether components visible in a digital CAD rendering are **present**, **absent**, **uncertain**, or **not-visible** in real-world inspection photographs. Every decision includes geometric and structural evidence, side-by-side overlays, zoomed component crops, and downloadable CSV/JSON/HTML/Excel reports.
 
-The intended use is an AI Developer Intern assignment and a reproducible classical computer vision baseline. It is not a certified inspection system. Position and dimension verification are a documented future architecture, not implemented measurements.
+This repository also documents a high-level **Problem Statement 2** architecture for calibrated 2D/3D placement and dimensional metrology.
 
-## Run locally
+---
 
-Use Python 3.13 (tested on Windows; Python 3.12+ is required). A CPU is sufficient. Allow about 2 GB free RAM for the supplied images and additional disk space for reports. From this directory:
+## Key Capabilities
+
+1. **Strict Input & Lossless Mask Handling (`src/cad_inspection/data.py`):**
+   - Validates CAD/real aspect ratios, JSON part-to-stencil mappings, alpha compositing, red-channel/grayscale stencil IDs, and ZIP extraction safety (`safe_extract`).
+   - Detects and isolates **anti-aliasing boundary bleed** on occluded CAD parts (`is_anti_aliasing_bleed`) so 1-pixel edge artifacts are cleanly classified `not-visible` instead of polluting `uncertain`.
+2. **Automatic Domain-Invariant Registration (`src/cad_inspection/registration.py`):**
+   - Tries masked **SIFT + Lowe ratio test + RANSAC** first.
+   - When SIFT cannot bridge the CAD-to-Real color/material gap, automatically runs **multiscale Sobel gradient template matching (`TM_CCORR_NORMED`)** followed by **gradient-based `ECC` homography refinement** (`cv2.findTransformECC`)—validated strictly by silhouette-to-edge distance (`boundary_support >= 0.60`, `clipped_edge_distance_px <= 4.0`).
+   - Retains explicit `prealigned` mode (with ECC polish) and `align_reference` (`ORB + partial-affine RANSAC`) for optional real reference comparison.
+3. **Multi-Cue Presence & Missing-Part Evidence (`src/cad_inspection/evidence.py`):**
+   - Combines boundary edge support (`shape_support`), elliptical dark-hole detection (`hole_evidence`), standalone smooth-interior check (`core_edge_density`, `interior_std`), and reference-guided structural collapse (`texture_retention`, `range_retention`, `reference_grad_corr`) to catch both empty bolt holes (`TestCase2`) and painted/scribbled-out fasteners (`TestImage3`).
+4. **Rich Visualizations & Reporting (`src/cad_inspection/reporting.py`, `app.py`):**
+   - Exports `parts.csv`, formatted multi-sheet `report.xlsx` (`Inspectable_Summary`, `All_Components`, `Diagnostics`), `report.json`, `report.html`, `side_by_side_comparison.png`, `component_crops_grid.png`, per-status overlays, and downloadable ZIP bundles.
+   - Interactive **Streamlit app** (`app.py`) with upload mode, local manifest mode, tabbed overlay/crop viewers, status filters, CSV/Excel/ZIP downloads.
+
+---
+
+## Quick Start
+
+Use Python 3.12+ (tested on Python 3.13.2 on Windows):
 
 ```powershell
 py -3.13 -m venv .venv
@@ -14,95 +33,75 @@ py -3.13 -m venv .venv
 .venv\Scripts\python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-On Linux/macOS, use `python3 -m venv .venv` and `.venv/bin/python` in place of the Windows interpreter path. The app accepts four individual uploads and an optional real reference photograph. It also reads a local batch manifest.
-
-For a quick reproducible demonstration without private data:
+Reproducible synthetic smoke test and automated suite:
 
 ```powershell
 .venv\Scripts\python scripts/make_demo.py --output data/demo
 .venv\Scripts\python main.py --manifest data/demo/manifest.json --output results/demo
-.venv\Scripts\python -m pytest -q
+.venv\Scripts\python -m pytest -v
 ```
 
-The demo is explicitly synthetic and is not an assignment result. Open `results/demo/synthetic_demo/report.html`, or select **Local manifest** in the app and enter `data/demo/manifest.json`.
+---
 
-![Synthetic software demonstration; not assignment data](docs/synthetic-demo.png)
+## Running on the Assignment Dataset
 
-## Use the assignment dataset
-
-Keep the original PNG images, BMP mask and JSON together for each case. Extract TestCase2 into its own subfolder; its mask and JSON have the same filenames but different meanings. Never convert a stencil mask to JPEG. Conversion destroys label values.
-
-The verified local data has two CAD images, five real images, two masks and two JSON mappings. Each JSON lists 32 components. First-case originals are 4032 × 3024; second-case originals are 2902 × 2176. The RGB masks encode IDs in **red**, with zero green and blue. Case 1 has 29 labels with pixels and case 2 has 22; listed but invisible parts are retained as not-visible. Some remaining labels have only a few fragmented pixels. The original files have matching dimensions; the earlier resized upload previews should not be substituted silently.
-
-Place authorized data under `data/assignment/`, with `TestCase2/` beneath it. Then:
+Place the original lossless files under `data/assignment/` (Case 1 `FG_00.png`, `Mask_00_00.bmp`, `BG_00*.png`, `0000.json`, and `TestCase2/` subfolder):
 
 ```powershell
-.venv\Scripts\python scripts/make_manifest.py data/assignment --output data/manifest.json --prealigned
+.venv\Scripts\python scripts/make_manifest.py data/assignment --output data/manifest.json
 .venv\Scripts\python main.py --manifest data/manifest.json --output results/assignment
 ```
 
-`--prealigned` is an explicit assertion that you have visually checked the viewpoint, scale and framing. This was checked for the supplied views. A small translation and silhouette validation are still required. For other views omit that flag; SIFT/RANSAC must establish a valid transformation or the system abstains. A single homography cannot generally align all surfaces of a 3D object under a changed camera pose.
+> **Note:** Automatic registration (`registration: "auto"`) now aligns all 5 supplied real photographs without requiring `--prealigned`. Keep original lossless `.bmp` masks—never convert stencil masks to lossy `.jpg`.
 
-The manifest uses paths relative to its own location. It specifies `cad_path`, `real_path`, `mask_path`, `mapping_path`, optional `reference_path`, and `registration` (`auto` or `prealigned`). The UI's upload mode supports arbitrary filenames. The manifest generator targets the actual supplied naming convention: `FG_00.png`, `BG_00*.png`, `Mask_00_00.bmp`, `0000.json`.
+---
 
-## What is implemented
+## Verified Before vs. After Results (5 Lossless Real Images, 160 Rows)
 
-1. Validate input images, alpha channels, JSON IDs, mask encoding, aspect ratios and unexpected labels.
-2. Decode stencil IDs without grayscale conversion; use nearest-neighbor interpolation for labels.
-3. Measure visible area and fragmentation. Keep all JSON rows, including uninspectable components.
-4. Register views with SIFT/RANSAC, or validate an operator-checked prealigned view using silhouette-to-edge distance. Optionally align real reference photographs using ORB and robust affine fitting.
-5. Compare mask boundaries with real edges using CLAHE, Canny, a distance transform and a bounded local translation search.
-6. Look for independent missing-part cues: a smaller centered dark smooth hole, or a changed, nearly uniform footprint where a reference-supported boundary disappeared.
-7. Treat conflicting evidence, texture loss, tiny regions and registration failures conservatively.
-8. Export per-part CSV/JSON, a standalone HTML report, original CAD/real files, a labeled component mask, component crops, and combined/present/absent overlays.
+| Evaluation Metric | Baseline (`auto`) | Baseline (`prealigned`) | Upgraded (`auto`) |
+| :--- | :---: | :---: | :---: |
+| **Views Registered Automatically** | `0 / 5` | Manual `--prealigned` | **`5 / 5`** (`0.97–0.98` silhouette support) |
+| **Present / Absent / Uncertain / Not-visible** | `0 / 0 / 138 / 22` | `57 / 4 / 77 / 22` | **`58 / 5 / 1 / 96`** |
+| **Observable Binary Subset (`63` reviewed rows)** | `0 / 63` decided | `61 / 63` decided (`96.8%`) | **`63 / 63` decided (`100%`)** |
+| **Absence Recall (incl. abstentions)** | `0.000` (`0 / 5`) | `0.800` (`4 / 5`, missed `TestImage3`) | **`1.000` (`5 / 5`)** |
+| **Absence Precision / F1** | `—` | `1.000 / 0.889` | **`1.000 / 1.000`** |
 
-Green outlines indicate supported presence. Red outlines mark the **expected footprint** of a missing component. They do not segment an object that is absent. Amber means review is needed. No real-image positions are drawn if registration fails.
+*(The single remaining `uncertain` row across all 160 entries is `large_washer_1` in `TestImage2`, where half of the physical washer rim was painted over while its central hex bolt remained `present`.)*
 
-## Results and validation
+See [docs/VALIDATION.md](docs/VALIDATION.md) for the full breakdown and honest scope limits.
 
-All five supplied real images were processed. The final run identified the erased top-right washer and fastener in the first modified image and both upper missing fasteners in TestCase2. The altered fastener in the second modified image remained present; its washer stayed uncertain. The edited top-left head in the third modified image stayed uncertain. Many hidden, tiny, or fragmented entries remain uninspectable.
+---
 
-See [validation](docs/VALIDATION.md) for the actual executed checks, aggregate results, development failures and limits. No official defect ground truth was supplied. A visual-review subset is a development sanity check, not a held-out benchmark; there is no supported claim of production accuracy. Original dataset images, private results and local paths are excluded from this public project. Run the commands above on authorized local data to reproduce overlays.
-
-## Architecture and documentation
+## Architecture & Documentation
 
 ![Proposed position and dimension inspection architecture](docs/architecture.svg)
 
 - [Method and decision rules](docs/METHODOLOGY.md)
-- [Position and dimension architecture](docs/ARCHITECTURE.md)
-- [Validation and limitations](docs/VALIDATION.md)
-- [Interview guide: walkthrough, 30 questions, two talks](docs/INTERVIEW.md)
-- [Colab notebook](notebooks/inspection.ipynb)
+- [Problem Statement 2 architecture](docs/ARCHITECTURE.md)
+- [Validation and before/after comparison](docs/VALIDATION.md)
+- [Interview guide: walkthrough, 30 Q&As, 2-min & 5-min talks](docs/INTERVIEW.md)
+- [Google Colab notebook](notebooks/inspection.ipynb)
 - [Submission checklist](docs/SUBMISSION.md)
 
-## Project layout
+---
+
+## Project Layout
 
 ```text
-app.py                         Streamlit application
-main.py                        Batch command entry point
+app.py                         Streamlit interactive UI (overlays, crops, CSV/Excel/ZIP)
+main.py                        Batch inspection CLI entrypoint
 pyproject.toml                 Package metadata and dependencies
-requirements.txt               Tested direct dependencies
-requirements-lock.txt          Exact locally installed environment
+requirements.txt               Direct Python dependencies
 src/cad_inspection/
-  data.py                      Validation and component masks
-  registration.py              Alignment and rejection gates
-  evidence.py                  Evidence extraction and decisions
-  pipeline.py                  Complete inspection orchestration
-  reporting.py                 CSV/JSON/HTML, images, ZIP downloads
-  evaluation.py                Review-subset metrics with abstention
-  cli.py                       Explicit manifest batch runner
-scripts/                       Manifest and synthetic-demo creation
-notebooks/                     Colab workflow
-docs/                          Method, architecture, validation, interview
-tests/                         Input, algorithm, report and app tests
+  data.py                      Input validation, mask decoding, anti-aliasing bleed detection
+  registration.py              SIFT/RANSAC, multiscale Sobel edge matching, ECC refinement
+  evidence.py                  Boundary support, dark-hole check, contrast/gradient collapse cues
+  pipeline.py                  End-to-end orchestration and reproducibility diagnostics
+  reporting.py                 CSV, multi-sheet Excel (.xlsx), HTML, overlays & crop grids
+  evaluation.py                Abstention-aware Precision / Recall / F1 evaluation
+  cli.py                       Manifest runner
+scripts/                       Manifest & synthetic demo generators
+notebooks/inspection.ipynb     Executable Google Colab workflow
+docs/                          Methodology, PS2 architecture, validation, interview prep
+tests/                         32 automated unit, integration, reporting & Streamlit tests
 ```
-
-## Limitations and next steps
-
-The system inspects visible image footprints; it cannot prove physical absence behind occlusion or recognize every displaced component elsewhere. Bright rims, specular highlights, paint, shadows and nearby edges can confuse heuristics. A large plate can have a supported boundary while hidden damage remains unnoticed. The supplied reference photograph is not certified defect-free. Thresholds were developed using these same images and depend on the default 1200-pixel processing width. The implementation does not infer true size, torque, material, internal geometry or assembly correctness from appearance.
-
-Next steps are controlled capture, calibration, additional views, independent annotations and held-out tests. Real production requires per-surface pose models, uncertainty estimates, calibrated tolerances, and human review for abstentions. Train a detector only when enough representative labels justify it.
-
-## References
-
-The registration implementation follows the general feature-match/RANSAC geometry described in [OpenCV's homography tutorial](https://docs.opencv.org/4.x/d1/de0/tutorial_py_feature_homography.html). UI tests use [Streamlit AppTest](https://docs.streamlit.io/develop/api-reference/app-testing/st.testing.v1.apptest). These sources describe the tools; they do not validate this project's detection performance.

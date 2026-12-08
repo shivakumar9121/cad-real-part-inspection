@@ -66,6 +66,9 @@ def write_report(result,output):
     title='Real: red outlines mark expected missing locations; not a detected silhouette'
     if result.projected is None:title='Real: alignment rejected; no component locations asserted'
     overlay(result.real,result.projected,result.rows,title).save(out/'real_overlay.png')
+    from .visual_reports import build_side_by_side, build_component_grid
+    build_side_by_side(Image.open(out/'cad_overlay.png'), Image.open(out/'real_overlay.png'), counts, result.diagnostics['registration']).save(out/'side_by_side_comparison.png')
+    build_component_grid(result.cad, result.real, result.labels, result.projected, result.rows).save(out/'component_crops_grid.png')
     # Original files and all derivatives stay in the local/private report.
     for key in ['cad','real']:
         source=Path(result.input_paths[key])

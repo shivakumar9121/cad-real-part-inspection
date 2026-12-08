@@ -77,9 +77,17 @@ if 'result' in st.session_state:
     anomalies=[r['part_name'] for r in result.rows if r.get('appearance_anomaly')]
     if anomalies:st.info('Appearance changes detected: '+', '.join(anomalies)+'. Check the evidence and component crops before deciding physical absence.')
     with zipfile.ZipFile(io.BytesIO(st.session_state['report_zip'])) as z:
-        a,b=st.columns(2)
-        a.image(z.read('cad_overlay.png'),caption='Expected CAD component regions')
-        b.image(z.read('real_overlay.png'),caption='Real image: expected footprints, with stencil IDs')
+        overlays, breakdown, crops = st.tabs(['CAD and Real', 'Present / Absent', 'Component Crops'])
+        with overlays:
+            a,b=st.columns(2)
+            a.image(z.read('cad_overlay.png'),caption='Expected CAD component regions')
+            b.image(z.read('real_overlay.png'),caption='Real image: expected footprints, with stencil IDs')
+        with breakdown:
+            a,b=st.columns(2)
+            a.image(z.read('present_overlay.png'),caption='Supported presence')
+            b.image(z.read('absent_overlay.png'),caption='Expected locations with absence evidence')
+        with crops:
+            st.image(z.read('component_crops_grid.png'),caption='CAD and real crops; no real location is shown when registration fails')
         st.download_button('Download part CSV',z.read('parts.csv'),'parts.csv','text/csv')
         st.download_button('Download Excel report',z.read('inspection_report.xlsx'),'inspection_report.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     status_filter=st.multiselect('Filter statuses',list(frame.status.unique()),default=list(frame.status.unique()))

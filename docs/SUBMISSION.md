@@ -1,10 +1,10 @@
 # Submission checklist
 
 - [x] Actual data inspected, including TestCase2 ZIP and both red-channel masks.
-- [x] All five real images executed through the complete pipeline.
+- [x] All five real images executed through automatic registration and the complete pipeline.
 - [x] Python modules, batch entry point and Streamlit app implemented.
 - [x] Every JSON component represented, including uncertain and not-visible states.
-- [x] CSV/JSON/HTML, original-image copies, masks, component crops and overlays generated privately.
+- [x] CSV/Excel/JSON/HTML, masks, component crops, comparison figures and overlays generated; original-image copies retained locally.
 - [x] Failure cases investigated and corrected; no fabricated confidence percentages.
 - [x] Automated input, algorithm, reporting and UI tests executed.
 - [x] Problem Statement 2 architecture supplied as SVG/PNG and technical explanation.

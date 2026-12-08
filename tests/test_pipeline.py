@@ -59,6 +59,8 @@ def test_reports_are_complete_and_readable(scene,tmp_path):
     with zipfile.ZipFile(io.BytesIO(zip_report(out))) as z:
         assert {'parts.csv','report.json','report.html','real_overlay.png','cad_overlay.png'}<=set(z.namelist())
     assert Image.open(out/'real_overlay.png').size==(600,520)
+    assert Image.open(out/'side_by_side_comparison.png').width > 1200
+    assert Image.open(out/'component_crops_grid.png').height > 200
 
 
 def test_csv_formula_injection_is_escaped():
